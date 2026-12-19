@@ -1,0 +1,249 @@
+/* YaPanoRipper v2.1 — Tauri Desktop Integration */
+(function () {
+  'use strict';
+
+  const GITHUB_URL = 'https://github.com/yapanoripper/YaPanoRipper';
+  const $ = (id) => document.getElementById(id);
+
+  function tauriInvoke(command, args) {
+    const inv = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+    if (!inv) return Promise.reject(new Error('Tauri backend unavailable'));
+    return inv(command, args);
+  }
+
+  function tauriListen(eventName, handler) {
+    const listen = window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen;
+    if (!listen) return Promise.resolve(() => {});
+    return listen(eventName, handler);
+  }
+
+  function flash(title, desc, kind, dur) {
+    if (window.YPR_TOAST && window.YPR_TOAST.flashToast) {
+      window.YPR_TOAST.flashToast(title, desc, kind, dur);
+    }
+  }
+
+  // Register native Rust capabilities for core.js
+  window.YPR_BACKEND = {
+    isDesktop: true,
+    yandexFindSingle: (req) => tauriInvoke('yandex_api_find', { req }),
+    resolveShortUrl: (url) => tauriInvoke('resolve_yandex_short_url', { url }),
+    pickSavePath: (defaultName, format) =>
+      tauriInvoke('pick_save_path', { defaultName, format }),
+    downloadNative: (req) => tauriInvoke('download_panorama_native', { req }),
+    cancelNativeDownload: () => tauriInvoke('cancel_panorama_download').catch(() => {}),
+    revealInFolder: (path) =>
+      tauriInvoke('reveal_in_folder', { path }).catch((e) =>
+        flash('Проводник', (e && e.message) || String(e), 'warn', 4000)
+      ),
+  };
+
+  function summarizeUa(ua) {
+    if (!ua) return '';
+    const m = ua.match(/(Edg|Firefox|Chrome|Version)\/(\d+)/);
+    if (!m) return 'Desktop UA';
+    const name = m[1] === 'Edg' ? 'Edge' : (m[1] === 'Version' ? 'Safari' : m[1]);
+    return `${name} ${m[2]}`;
+  }
+
+  function setPill(state, txt, title) {
+    const el = $('protPill');
+    if (!el) return;
+    el.classList.remove('ok', 'warn', 'err');
+    if (state) el.classList.add(state);
+    const txtEl = $('protPillTxt');
+    if (txtEl) txtEl.textContent = txt;
+    if (title) el.title = title;
+  }
+
+  function applyStatus(s) {
+    if (!s) return;
+    if (window.YPR_TOAST && window.YPR_TOAST.setSystemToast) {
+      window.YPR_TOAST.setSystemToast(s.toast);
+    }
+    const srcLabel = s.ua_source === 'external' ? 'внешний пул' : 'встроенный пул';
+    const uaShort = summarizeUa(s.ua);
+    const tip = `Защита: ${uaShort || 'User-Agent'} (${srcLabel}). Нажми для смены UA`;
+
+    if (s.toast && s.toast.kind === 'err') setPill('err', 'Offline', tip);
+    else if (s.toast && s.toast.kind === 'warn') setPill('warn', 'Whitelist', tip);
+    else if (s.toast && s.toast.kind === 'info') setPill('warn', 'Updating', tip);
+    else if (s.ready || s.ua) setPill('ok', 'Protected', tip);
+    else setPill('', 'Booting', 'Инициализация защиты…');
+  }
+
+  async function onRotateProtection() {
+    const pill = $('protPill');
+    if (pill) pill.disabled = true;
+    try {
+      const s = await tauriInvoke('rotate_protection');
+      applyStatus(s);
+      flash('Защита обновлена', `Новый профиль: ${summarizeUa(s && s.ua)}`, 'info', 3400);
+    } catch (e) {
+      flash('Защита', (e && e.message) || String(e), 'warn', 4200);
+    } finally {
+      if (pill) pill.disabled = false;
+    }
+  }
+
+  // ── About screen (instant video playback, paused when closed -> 0% idle GPU) ─
+  function openAbout() {
+    const screen = $('about-screen');
+    const video = $('about-video');
+    if (!screen) return;
+    screen.classList.add('open');
+    screen.setAttribute('aria-hidden', 'false');
+    if (video) {
+      video.play().catch(() => {});
+    }
+  }
+
+  function closeAbout() {
+    const screen = $('about-screen');
+    const video = $('about-video');
+    if (!screen) return;
+    screen.classList.remove('open');
+    screen.setAttribute('aria-hidden', 'true');
+    if (video) {
+      try { video.pause(); } catch (_) {}
+    }
+  }
+
+  function updateModeText(mode) {
+    if (mode === 'portable') return 'Portable';
+    if (mode === 'msi') return 'MSI';
+    if (mode === 'dmg') return 'macOS DMG';
+    if (mode === 'appimage') return 'AppImage';
+    if (mode === 'deb') return 'DEB';
+    if (mode === 'rpm') return 'RPM';
+    return 'Setup';
+  }
+
+  function resetUpdateButton() {
+    const btn = $('about-update-btn');
+    if (!btn) return;
+    btn.disabled = false;
+    btn.textContent = 'Проверить обновления';
+    btn.onclick = checkForAppUpdate;
+  }
+
+  async function checkForAppUpdate() {
+    const status = $('about-status');
+    const btn = $('about-update-btn');
+    if (status) status.textContent = 'Проверяю обновления...';
+    if (btn) btn.disabled = true;
+    try {
+      const info = await tauriInvoke('check_app_update');
+      if (info.has_update) {
+        if (status) {
+          status.textContent = `Доступна ${info.latest_version} · ${updateModeText(info.mode)}`;
+        }
+        if (btn) {
+          btn.textContent = 'Установить обновление';
+          btn.onclick = installAppUpdate;
+          btn.disabled = false;
+        }
+        flash('Обновление найдено', `${info.latest_version} · ${info.asset_name}`, 'info', 4200);
+      } else {
+        if (status) status.textContent = 'Установлена актуальная версия';
+        resetUpdateButton();
+        flash('Обновления', 'Установлена актуальная версия', 'info', 3200);
+      }
+    } catch (e) {
+      if (status) status.textContent = 'Не удалось проверить обновления';
+      resetUpdateButton();
+      flash('Обновления', (e && e.message) || String(e), 'warn', 5200);
+    }
+  }
+
+  async function installAppUpdate() {
+    const status = $('about-status');
+    const btn = $('about-update-btn');
+    if (status) status.textContent = 'Скачиваю обновление...';
+    if (btn) btn.disabled = true;
+    try {
+      const result = await tauriInvoke('install_app_update');
+      if (status) {
+        if (result.mode === 'portable' || result.mode === 'appimage') {
+          status.textContent = 'Проверяю SHA-256, обновляю файл и перезапускаю...';
+        } else if (result.mode === 'deb' || result.mode === 'rpm') {
+          status.textContent = 'Пакет скачан в Загрузки (SHA-256 проверен)';
+        } else {
+          status.textContent = 'Проверяю SHA-256 и открываю установщик...';
+        }
+      }
+      flash('Обновление', `${result.version} · ${result.asset_name}`, 'info', 5200);
+    } catch (e) {
+      if (status) status.textContent = 'Не удалось установить обновление';
+      resetUpdateButton();
+      flash('Обновление', (e && e.message) || String(e), 'err', 6500);
+    }
+  }
+
+  function openGithubExternal(e) {
+    if (e) e.preventDefault();
+    tauriInvoke('open_github').catch(() => window.open(GITHUB_URL, '_blank'));
+  }
+
+  function initDesktop() {
+    // Allow right-click Copy/Cut/Paste inside text inputs while keeping WebView2 chrome clean elsewhere
+    window.addEventListener('contextmenu', (e) => {
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('input, textarea')) {
+        return;
+      }
+      e.preventDefault();
+    });
+
+    const ghLink = $('ghLink');
+    if (ghLink) ghLink.addEventListener('click', openGithubExternal);
+
+    const pill = $('protPill');
+    if (pill) pill.addEventListener('click', onRotateProtection);
+
+    const btnAbout = $('btn-about');
+    if (btnAbout) btnAbout.addEventListener('click', openAbout);
+
+    const btnAboutClose = $('btn-about-close');
+    if (btnAboutClose) btnAboutClose.addEventListener('click', closeAbout);
+
+    const btnAboutGh = $('btn-about-github');
+    if (btnAboutGh) btnAboutGh.addEventListener('click', openGithubExternal);
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const screen = $('about-screen');
+        if (screen && screen.classList.contains('open')) {
+          closeAbout();
+        }
+      }
+    });
+
+    resetUpdateButton();
+
+    // Event-driven updates (zero 1s polling!)
+    tauriListen('status-changed', (ev) => applyStatus(ev && ev.payload)).catch(() => {});
+    tauriListen('pano-progress', (ev) => {
+      const p = ev && ev.payload;
+      if (p && window.YPR_PROGRESS) {
+        window.YPR_PROGRESS.updateProgressUi(p.done, p.total, p.failed, p.phase);
+      }
+    }).catch(() => {});
+    tauriListen('update-progress', (ev) => {
+      const p = ev && ev.payload;
+      const status = $('about-status');
+      if (p && status && typeof p.pct === 'number') {
+        status.textContent = `Скачиваю обновление... ${p.pct}%`;
+      }
+    }).catch(() => {});
+
+    tauriInvoke('get_status')
+      .then(applyStatus)
+      .catch(() => setPill('err', 'No backend', 'Нет связи с Tauri backend'));
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDesktop, { once: true });
+  } else {
+    initDesktop();
+  }
+})();

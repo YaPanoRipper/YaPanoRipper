@@ -15,10 +15,11 @@ pub struct PersistedState {
     pub ua_pools: HashMap<String, Vec<String>>,
     #[serde(default)]
     pub ua_pools_updated_at: Option<f64>,
+    #[serde(default)]
+    pub last_save_dir: Option<String>,
 }
 
 pub fn state_path() -> PathBuf {
-    // dirs::data_dir() returns %APPDATA%\Roaming on Windows.
     let base = dirs::data_dir().unwrap_or_else(std::env::temp_dir);
     base.join("YaPanoRipper").join("state.json")
 }
@@ -36,9 +37,12 @@ pub fn save(s: &PersistedState) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(s).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(&p, json)
-}
-
-pub fn reset() {
-    let _ = std::fs::remove_file(state_path());
+    let tmp = p.with_extension("json.tmp");
+    std::fs::write(&tmp, json)?;
+    if std::fs::rename(&tmp, &p).is_err() {
+        let res = std::fs::copy(&tmp, &p).map(|_| ());
+        let _ = std::fs::remove_file(&tmp);
+        return res;
+    }
+    Ok(())
 }

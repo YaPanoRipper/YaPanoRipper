@@ -16,58 +16,61 @@
 
 ## ⬡ What is this
 
-**YaPanoRipper** is a tool for downloading Yandex Maps panoramas at their original resolution. Supports both street-level and aerial panoramas. Assembles the full image from tiles and exports it as JPEG or PNG.
+**YaPanoRipper** downloads Yandex Maps street-level and aerial panoramas (including historical capture years) at their original resolution. It stitches tiles together and exports **JPEG, PNG, or WebP** images enriched with 360° Photo Sphere and EXIF GPS metadata.
 
 ```
-19712 × 9856 px  ·  HI-RES
+19712 × 9856 px  ·  HI-RES  ·  360° GPano XMP + EXIF GPS
 ```
 
 ---
 
 ## ⭐ Recommended — online
 
-Just open it in your browser:
+Open directly in your browser:
 
 ### → **[yapanoripper.github.io](https://yapanoripper.github.io)** ←
 
-No installation. Everything works right in the tab.
+No installation required. Works on desktop and mobile browsers.
 
 ---
 
-## 🖥 Windows desktop version
+## 🖥 Desktop version for Windows, macOS, and Linux (v2.1)
 
-Native Tauri (Rust) application with automatic User-Agent rotation to bypass anti-bot limits.
+Native **Tauri 2 (Rust)** application featuring:
+- **Cross-platform builds** — Windows (Setup / MSI / Portable), macOS (Universal `.dmg` for Apple Silicon & Intel), and Linux (`.AppImage` / `.deb` / `.rpm`)
+- **True desktop User-Agent rotation** applied to all API lookups and tile downloads
+- **Row-streaming Rust stitcher** (~30–45 MB peak RAM even on 194 MP `19712 × 9856` panoramas, bypassing browser `<canvas>` memory caps)
+- **Automatic short-URL expansion** (`yandex.ru/maps/-/...`, `ya.ru/...`)
+- **Native "Save As…" dialog** and one-click reveal in system file manager
+- **Bundled offline fonts** for reliable rendering
+- **Built-in auto-updater** verified via `SHA-256` checksums
 
-**Download the latest version:**
+**Download the latest release:**
 
-- 📦 **[YaPanoRipper Releases](https://github.com/yapanoripper/YaPanoRipper/releases)** — Windows installer and portable build
+- 📦 **[YaPanoRipper Releases](https://github.com/yapanoripper/YaPanoRipper/releases)** — Windows, macOS, and Linux builds
 
-> ⚠️ **Auto-update is not implemented yet.** To get a newer version, download it again from Releases.
-
-Desktop sources live in `windows/`.
+Desktop sources live in `windows/`, and shared frontend sources live in `frontend/` (built via `node scripts/build.mjs`).
 
 ---
 
 ## ✦ Features
 
-- 🛰 **Aerial panoramas** — via OID or direct Yandex Maps link *(exclusive)*
-- 🚗 **Street panoramas** — via coordinates or link
-- 🗺 **Interactive map** — Yandex Maps
-- 📐 **Quality selector** — HI-RES / HIGH / MEDIUM / LOW
-- 💾 **Export** — JPEG by default, optional PNG
-- 📍 **EXIF GPS** — panorama coordinates in JPEG when available
-- 🖼 **Full preview** — entire panorama shown before download
-- 📋 **Paste from clipboard** — one-click paste for OID / URL
+- 🛰 **Aerial & street panoramas** — click directly on the map, search by OID, or paste any link
+- 🔵 **Panorama coverage overlay** — street blue lines & aerial balloon icons on the map + Hybrid / Satellite / Dark Scheme layers + city & address search
+- 🕰 **Historical panoramas (year switcher)** — switch between archived capture years right inside the modal
+- 🌐 **360° Photo Sphere (`GPano` XMP) + EXIF** — exported JPEGs open directly as interactive 360° spheres in VR headsets, Google Photos, Telegram, Windows Viewer, and 3D tools, preserving GPS coordinates and capture date
+- 📐 **Quality & format selector** — `HI-RES` / `HIGH` / `MEDIUM` / `LOW`, export as **JPEG** (selectable compression), **PNG**, or **WebP**
+- 🖼 **Progressive live preview** and smart filenames generated from address, capture year, and coordinates
 
 ---
 
 ## ◈ Usage
 
-**By coordinates** — click on the map or type latitude/longitude manually.
+**By map or coordinates** — enable the `🔵 Панорамы` overlay, jump to any city/street via the map search bar, and click a blue street line or aerial balloon icon (or enter/paste `lat, lon` manually).
 
-**By aerial OID** — paste the OID from a Yandex Maps URL.
+**By panorama OID** — paste the 4-part OID from a Yandex Maps URL (supports both aerial and street/historical panoramas).
 
-**By link** — paste any Yandex Maps URL with an open panorama. Type and parameters are detected automatically.
+**By link** — paste any Yandex Maps panorama link. Type, coordinates, and parameters are detected automatically.
 
 ---
 
@@ -80,21 +83,19 @@ Desktop sources live in `windows/`.
 | MEDIUM  | 3584 × 1792 px     |
 | LOW     | 1792 × 896 px      |
 
-*Actual dimensions depend on the specific panorama*
+*Actual dimensions depend on the specific panorama and camera generation*
 
 ---
 
 <details>
-<summary><h2>🔽 If you need a local version</h2></summary>
+<summary><h2>🔽 Standalone single-file local Web version</h2></summary>
 
-For those who prefer to run everything locally.
-
-### Installation
+If you prefer running the Web version locally without installing the desktop app:
 
 1. Download **[index.html](https://raw.githubusercontent.com/yapanoripper/YaPanoRipper/main/index.html)** (right-click → "Save as…")
 2. Open the saved file in your browser by double-clicking it
 
-That's it. One file — one page.
+One file — one page.
 
 </details>
 
@@ -102,7 +103,7 @@ That's it. One file — one page.
 
 ## ◈ Built with
 
-This project was built in collaboration with **[Claude](https://claude.ai)** — an AI assistant by [Anthropic](https://anthropic.com).
+Developed in collaboration with AI assistants.
 
 ---
 
@@ -118,19 +119,10 @@ This tool is created for **educational and research purposes**.
 
 ## ✿ Acknowledgments
 
-- **[zer0-dev/yandex-pano-downloader](https://github.com/zer0-dev/yandex-pano-downloader)** — for the original idea. The repository helped with the API.
+- **[zer0-dev/yandex-pano-downloader](https://github.com/zer0-dev/yandex-pano-downloader)** — for the original idea and API insights.
 
 ---
 
 ## License
 
-Distributed under the [Elastic License 2.0](LICENSE). Hosting as a managed service is prohibited without author's consent.
-
----
-
-<div align="center">
-
-made with ♥ and [Claude](https://claude.ai)
-
-</div>
-
+Distributed under the [Elastic License 2.0](LICENSE). Hosting as a managed service is prohibited without the author's consent.

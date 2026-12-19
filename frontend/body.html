@@ -1,0 +1,181 @@
+<div class="layout" id="app-layout" data-mob-view="search">
+
+<header class="hdr">
+  <div>
+    <div class="hdr-logo">⬡ PANORAMA RIPPER</div>
+  </div>
+  <div class="hdr-sub">{{HEADER_SUBTITLE}}</div>
+  <div class="hdr-spacer"></div>
+  {{DESKTOP_HEADER_CONTROLS}}
+  <a class="hdr-gh" id="ghLink" href="https://github.com/yapanoripper/YaPanoRipper" target="_blank" rel="noopener noreferrer" title="GitHub" aria-label="GitHub">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5C5.73.5.66 5.57.66 11.84c0 5.02 3.25 9.27 7.77 10.77.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.16.69-3.83-1.34-3.83-1.34-.52-1.31-1.27-1.66-1.27-1.66-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.75 2.68 1.24 3.33.95.1-.74.4-1.24.73-1.52-2.52-.29-5.17-1.26-5.17-5.62 0-1.24.44-2.25 1.17-3.04-.12-.29-.51-1.45.11-3.03 0 0 .96-.31 3.15 1.16.91-.25 1.89-.38 2.86-.38.97 0 1.95.13 2.86.38 2.19-1.47 3.15-1.16 3.15-1.16.62 1.58.23 2.74.11 3.03.73.79 1.17 1.8 1.17 3.04 0 4.37-2.66 5.33-5.19 5.61.41.35.77 1.05.77 2.12 0 1.53-.01 2.77-.01 3.15 0 .3.21.66.79.55 4.51-1.5 7.76-5.75 7.76-10.77C23.34 5.57 18.27.5 12 .5Z"/></svg>
+  </a>
+</header>
+
+<nav class="mob-tabs" aria-label="Переключение режима">
+  <button type="button" class="mob-tab active" data-mob-tab="search">🔗 Поиск / Ссылка</button>
+  <button type="button" class="mob-tab" data-mob-tab="map">🗺 Карта панорам</button>
+</nav>
+
+<aside class="sidebar">
+
+  <div class="sec sec-coords">
+    <div class="sec-title">01 · Координаты</div>
+    <div class="hint-box">Кликни по синей линии или шару на карте либо введи пару координат (<strong>улица и аэро</strong>).</div>
+    <div class="mode-row" id="coord-mode-row" role="group" aria-label="Тип панорамы">
+      <button type="button" class="mode-btn active" data-coord-mode="auto">Авто</button>
+      <button type="button" class="mode-btn" data-coord-mode="streetview">🚗 Улица</button>
+      <button type="button" class="mode-btn" data-coord-mode="air">🛰 Аэро</button>
+    </div>
+    <div class="row2">
+      <div class="field"><label for="lat">Широта</label><input type="text" id="lat" maxlength="48" inputmode="decimal" placeholder="55.7558" autocomplete="off"></div>
+      <div class="field"><label for="lon">Долгота</label><input type="text" id="lon" maxlength="24" inputmode="decimal" placeholder="37.6173" autocomplete="off"></div>
+    </div>
+    <button type="button" class="btn" id="btn-coords"><span id="btn-coords-txt">⟶ НАЙТИ ПАНОРАМУ</span></button>
+    <div class="err" id="coords-err"></div>
+  </div>
+
+  <div class="sec sec-oid">
+    <div class="sec-title">02 · OID панорамы</div>
+    <div class="hint-box">OID из URL Яндекс.Карт (4 числа через <strong>_</strong>) — подходит для <strong>аэро и уличных</strong> панорам.</div>
+    <div class="field input-wrap">
+      <input type="text" id="oid-input" maxlength="60" placeholder="XXXX_XXXXXXXXX_XX_XXXXXXXXXX" autocomplete="off" aria-label="OID панорамы">
+      <button type="button" class="btn-paste" id="btn-paste-oid" title="Вставить OID из буфера">
+        <span>вставить</span>
+      </button>
+    </div>
+    <button type="button" class="btn" id="btn-oid"><span id="btn-oid-txt">⟶ НАЙТИ ПО OID</span></button>
+    <div class="err" id="oid-err"></div>
+  </div>
+
+  <div class="sec sec-url">
+    <div class="sec-title">03 · Ссылка</div>
+    <div class="hint-box">Любая ссылка Яндекс.Карт с панорамой — <strong>уличная или аэро</strong>{{SHORT_URL_HINT}}.</div>
+    <div class="field url-wrap">
+      <textarea id="yandex-url" maxlength="2000" placeholder="https://yandex.ru/maps/..." autocomplete="off" aria-label="Ссылка Яндекс.Карт"></textarea>
+      <button type="button" class="btn-paste" id="btn-paste-url" title="Вставить из буфера обмена">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+        <span>вставить</span>
+      </button>
+    </div>
+    <button type="button" class="btn" id="btn-url"><span id="btn-url-txt">⟶ РАЗОБРАТЬ ССЫЛКУ</span></button>
+    <div class="err" id="url-err"></div>
+  </div>
+
+  <div class="prog-wrap" id="prog-wrap">
+    <div class="prog-head">
+      <div class="prog-label">⟳ ЗАГРУЗКА</div>
+      <button type="button" class="btn-cancel" id="btn-cancel-dl" title="Отменить загрузку" aria-label="Отменить загрузку">×</button>
+    </div>
+    <div class="prog-pct" id="prog-pct">0%</div>
+    <div class="prog-sub" id="prog-sub">инициализация...</div>
+    <div class="track"><div class="track-fill" id="track-fill"></div></div>
+    <div class="plog" id="plog"></div>
+  </div>
+
+  <div class="done-wrap" id="done-wrap">
+    <span class="done-glyph">✦</span>
+    <div class="done-title" id="done-title">Готово</div>
+    <div class="done-meta" id="done-meta"></div>
+    <div class="done-actions">
+      <a id="btn-save" class="btn-save">↓ Сохранить</a>
+      <button type="button" id="btn-reveal" class="btn-save" style="display:none">📂 Показать в папке</button>
+    </div>
+  </div>
+
+</aside>
+
+<div class="map-wrap">
+  <div id="map"></div>
+
+  <div class="map-top-bar">
+    <div class="map-search" id="map-search">
+      <div class="map-search-box">
+        <input type="text" id="map-search-input" maxlength="120" placeholder="Поиск города, улицы или места..." autocomplete="off" aria-label="Поиск места на карте">
+        <button type="button" class="map-search-clear" id="map-search-clear" title="Очистить" aria-label="Очистить">×</button>
+        <button type="button" class="map-search-btn" id="map-search-btn" title="Найти на карте" aria-label="Найти">⌕</button>
+      </div>
+      <div class="map-search-list" id="map-search-list" role="listbox"></div>
+    </div>
+
+    <div class="map-layers" role="group" aria-label="Слои карты">
+      <button type="button" class="ltog active" data-base-layer="hybrid">Гибрид</button>
+      <button type="button" class="ltog" data-base-layer="sat">Спутник</button>
+      <button type="button" class="ltog" data-base-layer="map">Схема</button>
+      <button type="button" class="ltog ltog-cov" id="btn-toggle-cov" title="Показать синие линии улиц и шары аэропанорам">🔵 Панорамы</button>
+    </div>
+  </div>
+
+  <div class="map-coords" id="map-coords">— наведи курсор —</div>
+  <div class="map-hint" id="map-hint">🛰 кликни на карту чтобы найти панораму (слой «Панорамы» — справа сверху)</div>
+  <div class="map-note">синие линии — уличные панорамы · воздушные шары — аэропанорамы</div>
+</div>
+
+</div>
+
+{{DESKTOP_ABOUT_SECTION}}
+
+<!-- Floating centered toast -->
+<div id="toastHost" class="toast-host" role="status" aria-live="polite">
+  <div class="toast">
+    <span class="dot"></span>
+    <span class="title" id="toastTitle">—</span>
+    <span class="desc" id="toastDesc"></span>
+  </div>
+</div>
+
+<!-- MODAL -->
+<div class="backdrop" id="m-zoom" role="dialog" aria-modal="true" aria-labelledby="zoom-modal-title">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div class="modal-title" id="zoom-modal-title">ВЫБЕРИ КАЧЕСТВО</div>
+      <button type="button" class="modal-x" id="btn-zoom-close" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="pano-bar">
+        <div class="pano-badge" id="zoom-badge">⬡ ПАНОРАМА</div>
+        <div class="pano-date" id="zoom-date"></div>
+        <div class="pano-addr" id="zoom-addr"></div>
+      </div>
+
+      <div class="switch-bar" id="type-switch-bar">
+        <span class="switch-lbl">Рядом:</span>
+        <div id="type-switch-pills" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      </div>
+
+      <div class="switch-bar" id="year-switch-bar">
+        <span class="switch-lbl">Год съёмки:</span>
+        <div id="year-switch-pills" style="display:flex;gap:5px;flex-wrap:wrap"></div>
+      </div>
+
+      <div class="preview-wrap" id="preview-wrap"><div class="preview-skel"></div></div>
+      <div class="qgrid" id="qgrid"></div>
+
+      <div class="fname-row">
+        <label for="filename">Файл</label>
+        <input type="text" id="filename" value="panorama.jpg" data-auto="1">
+        <select id="format-select" class="format-select" aria-label="Формат файла">
+          <option value="jpeg" selected>JPEG</option>
+          <option value="png">PNG</option>
+          <option value="webp">WebP</option>
+        </select>
+        <select id="quality-select" class="quality-select" aria-label="Сжатие" title="Качество сжатия JPEG/WebP">
+          <option value="92" selected>Q92 · Оптим.</option>
+          <option value="98">Q98 · Макс.</option>
+          <option value="82">Q82 · Компакт</option>
+        </select>
+      </div>
+      <div class="meta-note">
+        <span class="meta-tag" id="meta-info-tag">✦ 360° GPano XMP + EXIF GPS</span>
+        <span id="webp-limit-note"></span>
+      </div>
+    </div>
+    <div class="modal-err" id="m-zoom-err"></div>
+    <div class="modal-foot">
+      <button type="button" class="mbtn mbtn-ghost" id="btn-zoom-cancel"><span>ОТМЕНА</span></button>
+      <button type="button" class="mbtn" id="btn-dl" disabled>
+        <span id="btn-dl-txt">↓ ВЫБЕРИ КАЧЕСТВО</span>
+      </button>
+    </div>
+  </div>
+</div>

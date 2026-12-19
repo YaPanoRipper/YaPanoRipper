@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Frontend Sync & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify generated Web & Desktop files are in sync
+        run: node scripts/build.mjs --check
+
+      - name: Run frontend unit tests
+        run: node --test scripts/test-frontend.mjs
+
+  rust-windows:
+    name: Rust Tests & Clippy (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri -> target
+
+      - name: Run cargo test
+        working-directory: windows/src-tauri
+        run: cargo test
+
+      - name: Run cargo clippy
+        working-directory: windows/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+  rust-linux:
+    name: Rust Tests & Clippy (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: windows/src-tauri -> target
+
+      - name: Run cargo test
+        working-directory: windows/src-tauri
+        run: cargo test
+
+      - name: Run cargo clippy
+        working-directory: windows/src-tauri
+        run: cargo clippy --all-targets -- -D warnings

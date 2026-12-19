@@ -1,45 +1,47 @@
-//! Network utilities: public IP, internet check, Yandex reachability.
-use std::net::{TcpStream, ToSocketAddrs};
+//! Async network utilities: public IP, internet check, Yandex reachability.
 use std::time::Duration;
+use tokio::net::TcpStream;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
-fn client() -> Option<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder()
+fn client(ua: &str) -> Option<reqwest::Client> {
+    reqwest::Client::builder()
         .timeout(TIMEOUT)
+        .user_agent(ua)
         .build()
         .ok()
 }
 
-fn can_connect(host: &str) -> bool {
-    match host.to_socket_addrs() {
-        Ok(addrs) => addrs
-            .into_iter()
-            .any(|addr| TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).is_ok()),
-        Err(_) => false,
+async fn can_connect(host: &str) -> bool {
+    tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(host))
+        .await
+        .map(|res| res.is_ok())
+        .unwrap_or(false)
+}
+
+/// Generic connectivity check with real async TCP handshakes.
+pub async fn is_internet_alive() -> bool {
+    for host in ["yandex.ru:443", "ya.ru:443", "1.1.1.1:443"] {
+        if can_connect(host).await {
+            return true;
+        }
     }
+    false
 }
 
-/// Generic connectivity check with a real TCP connect, not just DNS resolution.
-pub fn is_internet_alive() -> bool {
-    ["yandex.ru:443", "ya.ru:443", "1.1.1.1:443"]
-        .iter()
-        .any(|host| can_connect(host))
-}
-
-/// Walks ipify / icanhazip / ifconfig.me until one returns an IP.
-pub fn get_public_ip() -> Option<String> {
-    let c = client()?;
+/// Walks ipify / ifconfig.me until one returns a public IP.
+pub async fn get_public_ip(ua: &str) -> Option<String> {
+    let c = client(ua)?;
     let endpoints = [
         "https://api.ipify.org?format=json",
         "https://api64.ipify.org?format=json",
         "https://ifconfig.me/all.json",
     ];
     for url in endpoints {
-        if let Ok(r) = c.get(url).send() {
+        if let Ok(r) = c.get(url).send().await {
             if r.status().is_success() {
-                if let Ok(v) = r.json::<serde_json::Value>() {
+                if let Ok(v) = r.json::<serde_json::Value>().await {
                     let ip = v
                         .get("ip")
                         .and_then(|x| x.as_str())
@@ -54,13 +56,14 @@ pub fn get_public_ip() -> Option<String> {
     None
 }
 
-/// HEAD request to yandex.ru — used to disambiguate "no internet" from "whitelist ISP".
-pub fn is_yandex_reachable() -> bool {
-    let Some(c) = client() else {
+/// HEAD request to yandex.ru — disambiguates "no internet" from "whitelist ISP".
+pub async fn is_yandex_reachable(ua: &str) -> bool {
+    let Some(c) = client(ua) else {
         return false;
     };
     c.head("https://yandex.ru")
         .send()
+        .await
         .map(|r| r.status().is_success() || r.status().is_redirection())
         .unwrap_or(false)
 }
