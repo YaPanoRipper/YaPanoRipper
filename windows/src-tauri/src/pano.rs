@@ -9,16 +9,18 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::app_state::AppState;
-use crate::metadata::{build_exif_app1_payload, build_gpano_xmp_app1_payload};
+use crate::metadata::{
+    build_exif_app1_payload, build_gpano_xmp_app1_payload,
+};
 
 pub fn is_valid_oid(oid: &str) -> bool {
     let parts: Vec<&str> = oid.split('_').collect();
@@ -337,6 +339,8 @@ struct RowStrip {
     start_y: u32,
     end_y: u32,
     rgb: Vec<u8>,
+    ycbcr: Option<(Vec<u8>, Vec<u8>, Vec<u8>)>,
+    _slot_permit: OwnedSemaphorePermit,
 }
 
 struct StreamingJpegBuffer {
@@ -392,22 +396,32 @@ impl ImageBuffer for StreamingJpegBuffer {
         if let Some(strip) = &st.active {
             if y_u32 >= strip.start_y && y_u32 < strip.end_y {
                 let local_y = (y_u32 - strip.start_y) as usize;
-                let row_start = local_y * w_usize * 3;
-                let line = &strip.rgb[row_start..row_start + w_usize * 3];
-                for px in line.chunks_exact(3) {
-                    let (yv, cb, cr) = rgb_to_ycbcr(px[0], px[1], px[2]);
-                    buffers[0].push(yv);
-                    buffers[1].push(cb);
-                    buffers[2].push(cr);
+                if let Some((yp, cbp, crp)) = &strip.ycbcr {
+                    let off = local_y * w_usize;
+                    buffers[0].extend_from_slice(&yp[off..off + w_usize]);
+                    buffers[1].extend_from_slice(&cbp[off..off + w_usize]);
+                    buffers[2].extend_from_slice(&crp[off..off + w_usize]);
+                } else {
+                    let row_start = local_y * w_usize * 3;
+                    let line = &strip.rgb[row_start..row_start + w_usize * 3];
+                    buffers[0].reserve(w_usize);
+                    buffers[1].reserve(w_usize);
+                    buffers[2].reserve(w_usize);
+                    for &[r, g, b] in line.as_chunks::<3>().0 {
+                        let (yv, cb, cr) = rgb_to_ycbcr(r, g, b);
+                        buffers[0].push(yv);
+                        buffers[1].push(cb);
+                        buffers[2].push(cr);
+                    }
                 }
                 return;
             }
         }
 
         // Fallback zero scanline when cancelled mid-stream so encoder unwinds cleanly without panic.
-        buffers[0].extend(std::iter::repeat(0u8).take(w_usize));
-        buffers[1].extend(std::iter::repeat(128u8).take(w_usize));
-        buffers[2].extend(std::iter::repeat(128u8).take(w_usize));
+        buffers[0].extend(std::iter::repeat_n(0u8, w_usize));
+        buffers[1].extend(std::iter::repeat_n(128u8, w_usize));
+        buffers[2].extend(std::iter::repeat_n(128u8, w_usize));
     }
 }
 
@@ -419,6 +433,7 @@ enum TileOutcome {
 
 async fn fetch_and_decode_tile(
     client: &reqwest::Client,
+    tile_sem: &Arc<Semaphore>,
     url: &str,
     cancel: &AtomicBool,
 ) -> TileOutcome {
@@ -427,23 +442,49 @@ async fn fetch_and_decode_tile(
         if cancel.load(Ordering::Relaxed) {
             return TileOutcome::Failed;
         }
-        if let Ok(resp) = client.get(url).send().await {
-            let code = resp.status().as_u16();
-            if resp.status().is_success() {
-                if let Ok(bytes) = resp.bytes().await {
-                    if let Ok(img) = image::load_from_memory(&bytes) {
-                        return TileOutcome::Decoded(img.to_rgb8());
+        let fetched = {
+            let _net_permit = tile_sem.acquire().await.ok();
+            if cancel.load(Ordering::Relaxed) {
+                return TileOutcome::Failed;
+            }
+            match client.get(url).send().await {
+                Ok(resp) => {
+                    let code = resp.status().as_u16();
+                    if resp.status().is_success() {
+                        resp.bytes().await.ok().map(Ok)
+                    } else if code == 404 || code == 410 {
+                        Some(Err(()))
+                    } else {
+                        None
                     }
                 }
-            } else if code == 404 || code == 410 {
-                // Missing edge tile on Yandex CDN — retrying 404 wastes time and triggers false backoff.
+                Err(_) => None,
+            }
+        };
+
+        match fetched {
+            Some(Ok(bytes)) => {
+                // Decode JPEG tile on multi-core worker pool after releasing HTTP semaphore slot!
+                let decoded = tokio::task::spawn_blocking(move || {
+                    image::load_from_memory(&bytes).ok().map(|img| img.to_rgb8())
+                })
+                .await
+                .ok()
+                .flatten();
+                if let Some(rgb) = decoded {
+                    return TileOutcome::Decoded(rgb);
+                }
+            }
+            Some(Err(())) => {
+                // Missing edge tile on Yandex CDN — retrying 404 wastes time.
                 return TileOutcome::NotFound;
             }
+            None => {}
         }
 
         if attempt + 1 < MAX_ATTEMPTS && !cancel.load(Ordering::Relaxed) {
-            let base_ms = 250u64 * 3u64.pow(attempt);
-            let jitter_ms = (rand::random::<u16>() % 220) as u64;
+            let base_ms = 220u64 * 3u64.pow(attempt);
+            let jitter_ms = (rand::random::<u16>() % 180) as u64;
             tokio::time::sleep(Duration::from_millis(base_ms + jitter_ms)).await;
         }
     }
@@ -506,91 +547,112 @@ pub async fn download_panorama_native(
 
     let done_counter = Arc::new(AtomicU32::new(0));
     let failed_counter = Arc::new(AtomicU32::new(0));
+    let last_emit_ms = Arc::new(AtomicU64::new(0));
+    let started_at = Instant::now();
 
-    let (tx_strip, rx_strip) = mpsc::sync_channel::<Result<RowStrip, String>>(2);
+    // Up to 8 tile-rows (~90-115 MB max) download & decode concurrently ahead of the encoder,
+    // eliminating end-of-row stalls and never blocking async Tokio tasks!
+    const ROW_WINDOW_SLOTS: usize = 8;
+    const HTTP2_TILE_CONCURRENCY: usize = 32;
+    let row_slots_sem = Arc::new(Semaphore::new(ROW_WINDOW_SLOTS));
+    let global_tile_sem = Arc::new(Semaphore::new(HTTP2_TILE_CONCURRENCY));
+    let (tx_strip, rx_strip) = mpsc::channel::<Result<RowStrip, String>>();
 
     let prod_app = app.clone();
     let prod_cancel = cancel.clone();
     let prod_done = done_counter.clone();
     let prod_failed = failed_counter.clone();
+    let prod_emit_ms = last_emit_ms.clone();
     let image_id = req.image_id.clone();
     let zoom = req.zoom;
+    let preconvert_ycbcr = format == "jpeg";
 
-    // Producer task: downloads 1 tile-row at a time concurrently and pushes decoded RGB strips.
+    // Pipelined multi-row producer: launches up to 8 rows concurrently and delivers them in order 0..yr.
     let producer = tokio::spawn(async move {
-        let mut concurrency = 12usize;
-        for ty in 0..yr {
-            if prod_cancel.load(Ordering::Relaxed) {
-                let _ = tx_strip.send(Err("cancelled".into()));
-                return;
-            }
+        let mut row_futures = std::collections::VecDeque::with_capacity(ROW_WINDOW_SLOTS);
+        let mut next_spawn_ty = 0u32;
 
-            let start_y = ty * th;
-            let end_y = ((ty + 1) * th).min(ph);
-            let strip_h = end_y - start_y;
+        let spawn_row = |ty: u32,
+                         row_permit: OwnedSemaphorePermit,
+                         client: reqwest::Client,
+                         tile_sem: Arc<Semaphore>,
+                         can: Arc<AtomicBool>,
+                         done_c: Arc<AtomicU32>,
+                         fail_c: Arc<AtomicU32>,
+                         emit_ms: Arc<AtomicU64>,
+                         app_h: AppHandle,
+                         img_id: String| {
+            tokio::spawn(async move {
+                let start_y = ty * th;
+                let end_y = ((ty + 1) * th).min(ph);
+                let strip_h = end_y - start_y;
 
-            let mut xs: Vec<u32> = (0..xr).collect();
-            xs.shuffle(&mut rand::thread_rng());
+                let mut xs: Vec<u32> = (0..xr).collect();
+                xs.shuffle(&mut rand::thread_rng());
 
-            let sem = Arc::new(Semaphore::new(concurrency));
-            let mut handles = Vec::with_capacity(xs.len());
+                let mut handles = Vec::with_capacity(xs.len());
+                for tx in xs {
+                    let c = client.clone();
+                    let t_sem = tile_sem.clone();
+                    let can_t = can.clone();
+                    let dc = done_c.clone();
+                    let fc = fail_c.clone();
+                    let em = emit_ms.clone();
+                    let ah = app_h.clone();
+                    let url = format!("https://pano.maps.yandex.net/{img_id}/{zoom}.{tx}.{ty}");
 
-            for tx in xs {
-                let permit_sem = sem.clone();
-                let c = client.clone();
-                let can = prod_cancel.clone();
-                let done_c = prod_done.clone();
-                let fail_c = prod_failed.clone();
-                let app_h = prod_app.clone();
-                let url = format!("https://pano.maps.yandex.net/{image_id}/{zoom}.{tx}.{ty}");
-
-                handles.push(tokio::spawn(async move {
-                    let _permit = permit_sem.acquire_owned().await.ok();
-                    if can.load(Ordering::Relaxed) {
-                        return (tx, None, false);
-                    }
-                    let outcome = fetch_and_decode_tile(&c, &url, &can).await;
-                    let mut burst_fail = false;
-                    let decoded = match outcome {
-                        TileOutcome::Decoded(img) => Some(img),
-                        TileOutcome::NotFound => {
-                            fail_c.fetch_add(1, Ordering::Relaxed);
-                            None
+                    handles.push(tokio::spawn(async move {
+                        if can_t.load(Ordering::Relaxed) {
+                            return (tx, None);
                         }
-                        TileOutcome::Failed => {
-                            if !can.load(Ordering::Relaxed) {
-                                fail_c.fetch_add(1, Ordering::Relaxed);
-                                burst_fail = true;
+                        let outcome = fetch_and_decode_tile(&c, &t_sem, &url, &can_t).await;
+                        let decoded = match outcome {
+                            TileOutcome::Decoded(img) => Some(img),
+                            TileOutcome::NotFound => {
+                                fc.fetch_add(1, Ordering::Relaxed);
+                                None
                             }
-                            None
+                            TileOutcome::Failed => {
+                                if !can_t.load(Ordering::Relaxed) {
+                                    fc.fetch_add(1, Ordering::Relaxed);
+                                }
+                                None
+                            }
+                        };
+                        let d = dc.fetch_add(1, Ordering::Relaxed) + 1;
+                        if !can_t.load(Ordering::Relaxed) {
+                            let now_ms = started_at.elapsed().as_millis() as u64;
+                            let prev_ms = em.load(Ordering::Relaxed);
+                            if d == total_tiles
+                                || now_ms.saturating_sub(prev_ms) >= 45
+                                    && em
+                                        .compare_exchange(
+                                            prev_ms,
+                                            now_ms,
+                                            Ordering::Relaxed,
+                                            Ordering::Relaxed,
+                                        )
+                                        .is_ok()
+                            {
+                                let f = fc.load(Ordering::Relaxed);
+                                let _ = ah.emit(
+                                    "pano-progress",
+                                    ProgressPayload {
+                                        done: d,
+                                        total: total_tiles,
+                                        failed: f,
+                                        phase: "tiles",
+                                    },
+                                );
+                            }
                         }
-                    };
-                    let d = done_c.fetch_add(1, Ordering::Relaxed) + 1;
-                    let f = fail_c.load(Ordering::Relaxed);
-                    if !can.load(Ordering::Relaxed) {
-                        let _ = app_h.emit(
-                            "pano-progress",
-                            ProgressPayload {
-                                done: d,
-                                total: total_tiles,
-                                failed: f,
-                                phase: "tiles",
-                            },
-                        );
-                    }
-                    (tx, decoded, burst_fail)
-                }));
-            }
+                        (tx, decoded)
+                    }));
+                }
 
-            let mut strip_rgb = vec![0u8; (pw as usize) * (strip_h as usize) * 3];
-            let mut row_burst_fails = 0usize;
-
-            for h in handles {
-                if let Ok((tx, maybe_img, burst_fail)) = h.await {
-                    if burst_fail {
-                        row_burst_fails += 1;
-                    }
-                    if let Some(tile_img) = maybe_img {
+                let mut strip_rgb = vec![0u8; (pw as usize) * (strip_h as usize) * 3];
+                for h in handles {
+                    if let Ok((tx, Some(tile_img))) = h.await {
                         let dst_x0 = tx * tw;
                         let copy_w = tile_img.width().min(pw.saturating_sub(dst_x0)) as usize;
                         let copy_h = tile_img.height().min(strip_h) as usize;
@@ -606,29 +668,96 @@ pub async fn download_panorama_native(
                         }
                     }
                 }
+
+                if preconvert_ycbcr {
+                    let (rgb_back, planes) = tokio::task::spawn_blocking(move || {
+                        let px_count = (pw as usize) * (strip_h as usize);
+                        let mut yp = Vec::with_capacity(px_count);
+                        let mut cbp = Vec::with_capacity(px_count);
+                        let mut crp = Vec::with_capacity(px_count);
+                        for &[r, g, b] in strip_rgb.as_chunks::<3>().0 {
+                            let (yv, cb, cr) = rgb_to_ycbcr(r, g, b);
+                            yp.push(yv);
+                            cbp.push(cb);
+                            crp.push(cr);
+                        }
+                        // Drop `strip_rgb` immediately so we don't hold both RGB and YCbCr in RAM!
+                        drop(strip_rgb);
+                        (Vec::new(), (yp, cbp, crp))
+                    })
+                    .await
+                    .unwrap_or_else(|_| (Vec::new(), (Vec::new(), Vec::new(), Vec::new())));
+
+                    RowStrip {
+                        start_y,
+                        end_y,
+                        rgb: rgb_back,
+                        ycbcr: Some(planes),
+                        _slot_permit: row_permit,
+                    }
+                } else {
+                    RowStrip {
+                        start_y,
+                        end_y,
+                        rgb: strip_rgb,
+                        ycbcr: None,
+                        _slot_permit: row_permit,
+                    }
+                }
+            })
+        };
+
+        for expected_ty in 0..yr {
+            while next_spawn_ty < yr && row_futures.len() < ROW_WINDOW_SLOTS {
+                if prod_cancel.load(Ordering::Relaxed) {
+                    let _ = tx_strip.send(Err("cancelled".into()));
+                    return;
+                }
+                // Try non-blocking permit first so we don't stall waiting to fill lookahead if a row is already ready
+                let permit = if row_futures.is_empty() {
+                    match row_slots_sem.clone().acquire_owned().await {
+                        Ok(p) => p,
+                        Err(_) => return,
+                    }
+                } else {
+                    match row_slots_sem.clone().try_acquire_owned() {
+                        Ok(p) => p,
+                        Err(_) => break,
+                    }
+                };
+                row_futures.push_back(spawn_row(
+                    next_spawn_ty,
+                    permit,
+                    client.clone(),
+                    global_tile_sem.clone(),
+                    prod_cancel.clone(),
+                    prod_done.clone(),
+                    prod_failed.clone(),
+                    prod_emit_ms.clone(),
+                    prod_app.clone(),
+                    image_id.clone(),
+                ));
+                next_spawn_ty += 1;
             }
 
-            // Adaptive concurrency tuning between rows.
-            if row_burst_fails >= 3 && concurrency > 3 {
-                concurrency = (concurrency / 2).max(3);
-            } else if row_burst_fails == 0 && concurrency < 12 {
-                concurrency += 1;
-            }
-
-            if prod_cancel.load(Ordering::Relaxed) {
-                let _ = tx_strip.send(Err("cancelled".into()));
-                return;
-            }
-
-            if tx_strip
-                .send(Ok(RowStrip {
-                    start_y,
-                    end_y,
-                    rgb: strip_rgb,
-                }))
-                .is_err()
-            {
-                return;
+            let Some(front) = row_futures.pop_front() else {
+                break;
+            };
+            match front.await {
+                Ok(strip) => {
+                    if prod_cancel.load(Ordering::Relaxed) {
+                        let _ = tx_strip.send(Err("cancelled".into()));
+                        return;
+                    }
+                    let _ = expected_ty;
+                    if tx_strip.send(Ok(strip)).is_err() {
+                        return;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx_strip.send(Err(format!("Ошибка сборки ряда: {e}")));
+                    return;
+                }
             }
         }
     });
@@ -714,6 +843,8 @@ pub async fn download_panorama_native(
                 let mut enc = png::Encoder::new(&mut writer, pw, ph);
                 enc.set_color(png::ColorType::Rgb);
                 enc.set_depth(png::BitDepth::Eight);
+                // Use fdeflate ultra-fast lossless compression (~20-30x faster than miniz_oxide Balanced on 500+ MB RGB!)
+                enc.set_compression(png::Compression::Fast);
                 let mut png_writer = enc
                     .write_header()
                     .map_err(|e| format!("Ошибка заголовка PNG: {e}"))?;

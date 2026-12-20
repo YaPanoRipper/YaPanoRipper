@@ -99,7 +99,8 @@ impl AppState {
             .user_agent(&ua)
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(8))
-            .pool_max_idle_per_host(16)
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(32)
             .build()
             .map_err(|e| e.to_string())?;
         i.cached_client = Some((ua, client.clone()));

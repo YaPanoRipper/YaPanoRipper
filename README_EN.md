@@ -34,16 +34,16 @@ No installation required. Works on desktop and mobile browsers.
 
 ---
 
-## 🖥 Desktop version for Windows, macOS, and Linux (v2.1)
+## 🖥 Desktop version for Windows, macOS, and Linux (v2.2)
 
 Native **Tauri 2 (Rust)** application featuring:
 - **Cross-platform builds** — Windows (Setup / MSI / Portable), macOS (Universal `.dmg` for Apple Silicon & Intel), and Linux (`.AppImage` / `.deb` / `.rpm`)
 - **True desktop User-Agent rotation** applied to all API lookups and tile downloads
-- **Row-streaming Rust stitcher** (~30–45 MB peak RAM even on 194 MP `19712 × 9856` panoramas, bypassing browser `<canvas>` memory caps)
+- **High-speed HTTP/2 pipelined Rust stitcher** bypassing browser `<canvas>` memory caps
 - **Automatic short-URL expansion** (`yandex.ru/maps/-/...`, `ya.ru/...`)
 - **Native "Save As…" dialog** and one-click reveal in system file manager
 - **Bundled offline fonts** for reliable rendering
-- **Built-in auto-updater** verified via `SHA-256` checksums
+- **Startup update check & one-click update banner** verified via `SHA-256` checksums
 
 **Download the latest release:**
 

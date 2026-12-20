@@ -124,57 +124,100 @@
     if (!btn) return;
     btn.disabled = false;
     btn.textContent = 'Проверить обновления';
-    btn.onclick = checkForAppUpdate;
+    btn.onclick = () => checkForAppUpdate(false);
   }
 
-  async function checkForAppUpdate() {
+  function showUpdateBanner(info) {
+    const host = $('updBannerHost');
+    const txt = $('updBannerText');
+    const btn = $('btn-upd-install');
+    if (!host || !txt || !btn) return;
+    txt.textContent = `Доступно обновление ${info.latest_version}`;
+    btn.disabled = false;
+    btn.textContent = 'Установить';
+    btn.style.display = '';
+    host.classList.add('show');
+    document.body.classList.add('has-upd-banner');
+  }
+
+  function hideUpdateBanner() {
+    const host = $('updBannerHost');
+    if (host) host.classList.remove('show');
+    document.body.classList.remove('has-upd-banner');
+  }
+
+  function applyAvailableUpdateUi(info) {
     const status = $('about-status');
     const btn = $('about-update-btn');
-    if (status) status.textContent = 'Проверяю обновления...';
-    if (btn) btn.disabled = true;
+    if (status) {
+      status.textContent = `Доступна ${info.latest_version} · ${updateModeText(info.mode)}`;
+    }
+    if (btn) {
+      btn.textContent = 'Установить обновление';
+      btn.onclick = installAppUpdate;
+      btn.disabled = false;
+    }
+    showUpdateBanner(info);
+  }
+
+  async function checkForAppUpdate(silentStartup) {
+    const status = $('about-status');
+    const btn = $('about-update-btn');
+    if (!silentStartup) {
+      if (status) status.textContent = 'Проверяю обновления...';
+      if (btn) btn.disabled = true;
+    }
     try {
       const info = await tauriInvoke('check_app_update');
       if (info.has_update) {
-        if (status) {
-          status.textContent = `Доступна ${info.latest_version} · ${updateModeText(info.mode)}`;
+        applyAvailableUpdateUi(info);
+        if (!silentStartup) {
+          flash('Обновление найдено', `${info.latest_version} · ${info.asset_name}`, 'info', 4200);
         }
-        if (btn) {
-          btn.textContent = 'Установить обновление';
-          btn.onclick = installAppUpdate;
-          btn.disabled = false;
-        }
-        flash('Обновление найдено', `${info.latest_version} · ${info.asset_name}`, 'info', 4200);
-      } else {
+      } else if (!silentStartup) {
         if (status) status.textContent = 'Установлена актуальная версия';
         resetUpdateButton();
         flash('Обновления', 'Установлена актуальная версия', 'info', 3200);
       }
     } catch (e) {
-      if (status) status.textContent = 'Не удалось проверить обновления';
-      resetUpdateButton();
-      flash('Обновления', (e && e.message) || String(e), 'warn', 5200);
+      if (!silentStartup) {
+        if (status) status.textContent = 'Не удалось проверить обновления';
+        resetUpdateButton();
+        flash('Обновления', (e && e.message) || String(e), 'warn', 5200);
+      }
     }
   }
 
   async function installAppUpdate() {
     const status = $('about-status');
     const btn = $('about-update-btn');
+    const bannerTxt = $('updBannerText');
+    const bannerBtn = $('btn-upd-install');
     if (status) status.textContent = 'Скачиваю обновление...';
     if (btn) btn.disabled = true;
+    if (bannerTxt) bannerTxt.textContent = 'Скачиваю обновление...';
+    if (bannerBtn) {
+      bannerBtn.disabled = true;
+      bannerBtn.textContent = 'Загрузка...';
+    }
     try {
       const result = await tauriInvoke('install_app_update');
-      if (status) {
-        if (result.mode === 'portable' || result.mode === 'appimage') {
-          status.textContent = 'Проверяю SHA-256, обновляю файл и перезапускаю...';
-        } else if (result.mode === 'deb' || result.mode === 'rpm') {
-          status.textContent = 'Пакет скачан в Загрузки (SHA-256 проверен)';
-        } else {
-          status.textContent = 'Проверяю SHA-256 и открываю установщик...';
-        }
-      }
+      const doneMsg = (result.mode === 'portable' || result.mode === 'appimage')
+        ? 'Проверяю SHA-256, обновляю файл и перезапускаю...'
+        : ((result.mode === 'deb' || result.mode === 'rpm')
+          ? 'Пакет скачан в Загрузки (SHA-256 проверен)'
+          : 'Проверяю SHA-256 и открываю установщик...');
+      if (status) status.textContent = doneMsg;
+      if (bannerTxt) bannerTxt.textContent = doneMsg;
+      if (bannerBtn) bannerBtn.style.display = 'none';
       flash('Обновление', `${result.version} · ${result.asset_name}`, 'info', 5200);
     } catch (e) {
       if (status) status.textContent = 'Не удалось установить обновление';
+      if (bannerTxt) bannerTxt.textContent = 'Ошибка обновления';
+      if (bannerBtn) {
+        bannerBtn.disabled = false;
+        bannerBtn.textContent = 'Повторить';
+      }
       resetUpdateButton();
       flash('Обновление', (e && e.message) || String(e), 'err', 6500);
     }
@@ -209,6 +252,12 @@
     const btnAboutGh = $('btn-about-github');
     if (btnAboutGh) btnAboutGh.addEventListener('click', openGithubExternal);
 
+    const btnUpdInstall = $('btn-upd-install');
+    if (btnUpdInstall) btnUpdInstall.addEventListener('click', installAppUpdate);
+
+    const btnUpdDismiss = $('btn-upd-dismiss');
+    if (btnUpdDismiss) btnUpdDismiss.addEventListener('click', hideUpdateBanner);
+
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         const screen = $('about-screen');
@@ -230,15 +279,21 @@
     }).catch(() => {});
     tauriListen('update-progress', (ev) => {
       const p = ev && ev.payload;
-      const status = $('about-status');
-      if (p && status && typeof p.pct === 'number') {
-        status.textContent = `Скачиваю обновление... ${p.pct}%`;
+      if (p && typeof p.pct === 'number') {
+        const msg = `Скачиваю обновление... ${p.pct}%`;
+        const status = $('about-status');
+        const bannerTxt = $('updBannerText');
+        if (status) status.textContent = msg;
+        if (bannerTxt) bannerTxt.textContent = msg;
       }
     }).catch(() => {});
 
     tauriInvoke('get_status')
       .then(applyStatus)
       .catch(() => setPill('err', 'No backend', 'Нет связи с Tauri backend'));
+
+    // Automatic silent update check on startup -> shows top "Доступно обновление [Установить]" banner
+    setTimeout(() => checkForAppUpdate(true), 2200);
   }
 
   if (document.readyState === 'loading') {

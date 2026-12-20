@@ -80,7 +80,16 @@ const desktopControlsHtml = `<button type="button" id="protPill" class="prot-pil
   </button>
   <button type="button" class="hdr-about" id="btn-about" title="О программе" aria-label="О программе">i</button>`;
 
-const desktopAboutHtml = `<section class="about-screen" id="about-screen" aria-label="О программе" aria-hidden="true">
+const desktopAboutHtml = `<div id="updBannerHost" class="upd-banner-host" role="region" aria-label="Уведомление об обновлении">
+  <div class="upd-banner">
+    <span class="dot"></span>
+    <span class="upd-banner-txt" id="updBannerText">Доступно обновление</span>
+    <button type="button" class="upd-banner-btn" id="btn-upd-install">Установить</button>
+    <button type="button" class="upd-banner-x" id="btn-upd-dismiss" title="Скрыть" aria-label="Скрыть">×</button>
+  </div>
+</div>
+
+<section class="about-screen" id="about-screen" aria-label="О программе" aria-hidden="true">
   <div class="about-base"></div>
   <video class="about-video" id="about-video" muted loop playsinline preload="metadata">
     <source src="assets/about-bg.mp4" type="video/mp4">
@@ -92,19 +101,19 @@ const desktopAboutHtml = `<section class="about-screen" id="about-screen" aria-l
   <div class="about-card">
     <div class="about-kicker">Desktop utility</div>
     <h1 class="about-title">YaPanoRipper</h1>
-    <div class="about-version">Версия 2.1</div>
+    <div class="about-version">Версия 2.2</div>
     <p class="about-desc">Скачивание панорам Яндекс Карт в оригинальном разрешении с потоковой склейкой и ротацией User-Agent.</p>
     <div class="about-status" id="about-status">Установлена актуальная версия</div>
     <div class="about-actions">
       <button class="about-btn primary" id="about-update-btn" type="button">Проверить обновления</button>
       <button class="about-btn" id="btn-about-github" type="button">GitHub</button>
     </div>
-    <div class="about-build">Desktop v2.1 · Windows · macOS · Linux</div>
+    <div class="about-build">Desktop v2.2 · Windows · macOS · Linux</div>
   </div>
 </section>`;
 
 const desktopBody = renderBody({
-  subtitle: 'Yandex Maps · Desktop 2.1',
+  subtitle: 'Yandex Maps · Desktop 2.2',
   desktopControls: desktopControlsHtml,
   shortUrlHint: ' (включая короткие /-/ ссылки)',
   aboutSection: desktopAboutHtml,

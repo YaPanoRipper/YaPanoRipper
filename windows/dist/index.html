@@ -130,7 +130,7 @@ textarea { resize:none; height:54px; font-size:11px; }
 .prog-pct { font-family:'Bebas Neue',sans-serif; font-size:38px; color:var(--blue); line-height:1; }
 .prog-sub { font-size:9px; color:var(--muted); margin-bottom:7px; }
 .track { height:2px; background:var(--border); margin-bottom:8px; }
-.track-fill { height:100%; background:linear-gradient(90deg,var(--blue),var(--cyan)); width:0%; transition:width 0.25s ease; }
+.track-fill { height:100%; background:linear-gradient(90deg,var(--blue),var(--cyan)); width:0%; transition:width 0.12s linear; }
 .plog { font-size:9px; color:var(--muted); max-height:72px; overflow-y:auto; line-height:1.85; }
 .plog .ok  { color:var(--green); }
 .plog .err { color:var(--red); display:block; background:none; border:none; padding:0; margin:0; }
@@ -299,6 +299,62 @@ textarea { resize:none; height:54px; font-size:11px; }
 
 .spin { display:inline-block; width:10px; height:10px; border:2px solid rgba(0,180,255,0.2); border-top-color:var(--blue); border-radius:50%; animation:spin 0.7s linear infinite; vertical-align:middle; margin-right:5px; }
 
+/* floating startup update banner (desktop) */
+.upd-banner-host {
+  position:fixed;
+  top:58px; left:50%;
+  transform:translateX(-50%) translateY(-14px);
+  z-index:1550;
+  pointer-events:none;
+  opacity:0;
+  transition:opacity 0.25s ease, transform 0.32s cubic-bezier(0.22,1,0.36,1);
+}
+.upd-banner-host.show { opacity:1; transform:translateX(-50%) translateY(0); pointer-events:auto; }
+.upd-banner {
+  display:flex; align-items:center; gap:12px;
+  padding:8px 10px 8px 18px;
+  border-radius:999px;
+  background:rgba(8,14,26,0.95);
+  border:1px solid rgba(0,229,255,0.42);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  box-shadow:0 12px 42px rgba(0,0,0,0.65), 0 0 24px rgba(0,180,255,0.14);
+  white-space:nowrap;
+  max-width:calc(100vw - 24px);
+}
+.upd-banner .dot {
+  width:8px; height:8px; border-radius:50%;
+  background:var(--green); flex-shrink:0;
+  box-shadow:0 0 10px var(--green);
+  animation:tpulse 1.5s infinite;
+}
+.upd-banner-txt {
+  font-family:'Syne',sans-serif; font-weight:800;
+  font-size:10px; letter-spacing:0.13em; text-transform:uppercase;
+  color:var(--text);
+}
+.upd-banner-btn {
+  background:linear-gradient(90deg,var(--blue),var(--cyan));
+  color:var(--bg); border:none; border-radius:999px;
+  font-family:'Syne',sans-serif; font-weight:800;
+  font-size:9px; letter-spacing:0.16em; text-transform:uppercase;
+  padding:6px 14px; cursor:pointer;
+  transition:transform 0.14s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+}
+.upd-banner-btn:hover:not(:disabled) { box-shadow:0 0 16px rgba(0,229,255,0.45); transform:translateY(-1px); }
+.upd-banner-btn:active:not(:disabled) { transform:scale(0.96); }
+.upd-banner-btn:disabled { opacity:0.55; cursor:default; }
+.upd-banner-x {
+  width:24px; height:24px; border-radius:50%;
+  display:inline-flex; align-items:center; justify-content:center;
+  background:transparent; border:1px solid transparent;
+  color:var(--muted); font-family:'JetBrains Mono',monospace; font-size:14px; line-height:1;
+  cursor:pointer; transition:color 0.15s, background-color 0.15s;
+}
+.upd-banner-x:hover { color:var(--text); background:rgba(255,255,255,0.07); }
+
+body.has-upd-banner .toast-host { top:108px; }
+
 /* floating centered toast */
 .toast-host {
   position:fixed;
@@ -307,7 +363,7 @@ textarea { resize:none; height:54px; font-size:11px; }
   z-index:1500;
   pointer-events:none;
   opacity:0;
-  transition:opacity 0.25s ease, transform 0.32s cubic-bezier(0.22,1,0.36,1);
+  transition:opacity 0.25s ease, transform 0.32s cubic-bezier(0.22,1,0.36,1), top 0.22s ease;
 }
 .toast-host.show { opacity:1; transform:translateX(-50%) translateY(0); pointer-events:auto; }
 .toast {
@@ -441,7 +497,7 @@ textarea { resize:none; height:54px; font-size:11px; }
   <div>
     <div class="hdr-logo">⬡ PANORAMA RIPPER</div>
   </div>
-  <div class="hdr-sub">Yandex Maps · Desktop 2.1</div>
+  <div class="hdr-sub">Yandex Maps · Desktop 2.2</div>
   <div class="hdr-spacer"></div>
   <button type="button" id="protPill" class="prot-pill" title="Защита: ротация User-Agent">
     <span class="dot"></span><span id="protPillTxt">Booting</span>
@@ -553,6 +609,15 @@ textarea { resize:none; height:54px; font-size:11px; }
 
 </div>
 
+<div id="updBannerHost" class="upd-banner-host" role="region" aria-label="Уведомление об обновлении">
+  <div class="upd-banner">
+    <span class="dot"></span>
+    <span class="upd-banner-txt" id="updBannerText">Доступно обновление</span>
+    <button type="button" class="upd-banner-btn" id="btn-upd-install">Установить</button>
+    <button type="button" class="upd-banner-x" id="btn-upd-dismiss" title="Скрыть" aria-label="Скрыть">×</button>
+  </div>
+</div>
+
 <section class="about-screen" id="about-screen" aria-label="О программе" aria-hidden="true">
   <div class="about-base"></div>
   <video class="about-video" id="about-video" muted loop playsinline preload="metadata">
@@ -565,14 +630,14 @@ textarea { resize:none; height:54px; font-size:11px; }
   <div class="about-card">
     <div class="about-kicker">Desktop utility</div>
     <h1 class="about-title">YaPanoRipper</h1>
-    <div class="about-version">Версия 2.1</div>
+    <div class="about-version">Версия 2.2</div>
     <p class="about-desc">Скачивание панорам Яндекс Карт в оригинальном разрешении с потоковой склейкой и ротацией User-Agent.</p>
     <div class="about-status" id="about-status">Установлена актуальная версия</div>
     <div class="about-actions">
       <button class="about-btn primary" id="about-update-btn" type="button">Проверить обновления</button>
       <button class="about-btn" id="btn-about-github" type="button">GitHub</button>
     </div>
-    <div class="about-build">Desktop v2.1 · Windows · macOS · Linux</div>
+    <div class="about-build">Desktop v2.2 · Windows · macOS · Linux</div>
   </div>
 </section>
 

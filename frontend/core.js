@@ -499,9 +499,13 @@
 
     const metaTag = $('meta-info-tag');
     if (metaTag) {
-      metaTag.textContent = format === 'jpeg'
-        ? '✦ 360° GPano XMP + EXIF GPS'
-        : (format === 'png' ? '✦ PNG без потерь' : '✦ WebP сжатие');
+      if (format === 'jpeg') {
+        metaTag.textContent = '✦ JPEG · 360° GPano XMP + EXIF GPS';
+      } else if (format === 'png') {
+        metaTag.textContent = '✦ PNG без потерь';
+      } else {
+        metaTag.textContent = '✦ WebP сжатие';
+      }
     }
 
     const zInfo = foundData && selectedZoom !== null ? foundData.zooms[selectedZoom] : null;

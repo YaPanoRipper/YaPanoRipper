@@ -1,10 +1,10 @@
 [package]
 name = "yapanoripper"
-version = "2.1.0"
+version = "2.2.0"
 description = "YaPanoRipper Desktop"
 authors = ["SkyNeko1"]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.88"
 
 [lib]
 name = "yapanoripper_lib"
@@ -17,7 +17,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "fs", "net", "macros"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "http2"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 jpeg-encoder = { version = "0.6", features = ["simd"] }
 png = "0.18"

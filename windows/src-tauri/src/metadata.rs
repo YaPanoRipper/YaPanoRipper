@@ -1,6 +1,6 @@
 //! EXIF (GPS + DateTimeOriginal) and Google Photo Sphere (GPano XMP) APP1 builders.
 
-const SOFTWARE_TAG: &[u8] = b"YaPanoRipper 2.1\0";
+const SOFTWARE_TAG: &[u8] = b"YaPanoRipper 2.2\0";
 
 /// Converts decimal degrees into `(deg, min, sec_micro)` rationals without 60" rounding overflow.
 pub fn gps_dms(value: f64, max_deg: f64) -> ([u32; 2], [u32; 2], [u32; 2]) {
@@ -128,7 +128,7 @@ pub fn build_exif_app1_payload(
 
     let software_offset = cursor;
     cursor += SOFTWARE_TAG.len();
-    if cursor % 2 != 0 {
+    if !cursor.is_multiple_of(2) {
         cursor += 1;
     }
 
@@ -252,26 +252,26 @@ pub fn compute_gpano_geometry(width: u32, height: u32, pitch_origin_deg: Option<
     (full_w, full_h, crop_top)
 }
 
-/// Builds an APP1 XMP payload (`b"http://ns.adobe.com/xap/1.0/\0..."`) with GPano 360° sphere tags.
-pub fn build_gpano_xmp_app1_payload(
+/// Builds the raw UTF-8 RDF/XML packet for Google Photo Sphere (`GPano`) 360° metadata.
+pub fn build_gpano_xmp_xml(
     width: u32,
     height: u32,
     heading_deg: Option<f64>,
     pitch_origin_deg: Option<f64>,
-) -> Vec<u8> {
+) -> String {
     let (full_w, full_h, crop_top) = compute_gpano_geometry(width, height, pitch_origin_deg);
     let heading_attr = heading_deg
         .filter(|h| h.is_finite())
         .map(|h| format!("\n      GPano:PoseHeadingDegrees=\"{:.2}\"", h.rem_euclid(360.0)))
         .unwrap_or_default();
 
-    let xml = format!(
+    format!(
         "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\
 <x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\
 <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\
 <rdf:Description rdf:about=\"\" xmlns:GPano=\"http://ns.google.com/photos/1.0/panorama/\"\
 \n      GPano:UsePanoramaViewer=\"True\"\
-\n      GPano:StitchingSoftware=\"YaPanoRipper 2.1\"\
+\n      GPano:StitchingSoftware=\"YaPanoRipper 2.2\"\
 \n      GPano:ProjectionType=\"equirectangular\"\
 \n      GPano:FullPanoWidthPixels=\"{full_w}\"\
 \n      GPano:FullPanoHeightPixels=\"{full_h}\"\
@@ -282,8 +282,17 @@ pub fn build_gpano_xmp_app1_payload(
 </rdf:RDF>\
 </x:xmpmeta>\
 <?xpacket end=\"w\"?>"
-    );
+    )
+}
 
+/// Builds an APP1 XMP payload (`b"http://ns.adobe.com/xap/1.0/\0..."`) with GPano 360° sphere tags.
+pub fn build_gpano_xmp_app1_payload(
+    width: u32,
+    height: u32,
+    heading_deg: Option<f64>,
+    pitch_origin_deg: Option<f64>,
+) -> Vec<u8> {
+    let xml = build_gpano_xmp_xml(width, height, heading_deg, pitch_origin_deg);
     const XMP_HEADER: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
     let mut payload = Vec::with_capacity(XMP_HEADER.len() + xml.len());
     payload.extend_from_slice(XMP_HEADER);
